@@ -1,4 +1,4 @@
-import { Octokit } from 'octokit';
+import type { Octokit } from 'octokit' with { 'resolution-mode': 'import' };
 import sodium from 'libsodium-wrappers';
 import { deleteGitHubToken, readGitHubToken, saveGitHubToken } from './secure-store';
 import type { GitHubUser } from '../shared/types';
@@ -28,8 +28,13 @@ function statusOf(error: unknown): number {
     : 0;
 }
 
+async function makeClient(token: string): Promise<Octokit> {
+  const { Octokit: OctokitConstructor } = await import('octokit');
+  return new OctokitConstructor({ auth: token });
+}
+
 async function createClient(token: string): Promise<Octokit> {
-  const octokit = new Octokit({ auth: token });
+  const octokit = await makeClient(token);
   const { data } = await octokit.rest.users.getAuthenticated();
   client = octokit;
   return octokit;
@@ -38,7 +43,7 @@ async function createClient(token: string): Promise<Octokit> {
 export async function authenticateWithPat(token: string): Promise<GitHubUser> {
   const cleanToken = token.trim();
   if (!cleanToken) throw new Error('GitHub token is empty');
-  const octokit = new Octokit({ auth: cleanToken });
+  const octokit = await makeClient(cleanToken);
   const { data } = await octokit.rest.users.getAuthenticated();
   client = octokit;
   await saveGitHubToken(cleanToken);
@@ -284,7 +289,7 @@ export async function findLatestDispatchedRun(
     event: 'workflow_dispatch',
     per_page: 10
   });
-  const run = data.workflow_runs.find((item: { head_branch: string }) => item.head_branch === branch);
+  const run = data.workflow_runs.find((item: { head_branch: string | null }) => item.head_branch === branch);
   return run ? { id: run.id, html_url: run.html_url } : null;
 }
 
