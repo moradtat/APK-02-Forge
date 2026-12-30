@@ -1,0 +1,29 @@
+name: Windows installer
+on:
+  push:
+    branches: [vibe/windows-installer-6c0c8b]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Build application
+        run: npm run build
+      - name: Build Windows installer
+        run: npx electron-builder --win nsis
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk-cloud-builder-windows-installer
+          path: release/*.exe
+          if-no-files-found: error
+          retention-days: 14
