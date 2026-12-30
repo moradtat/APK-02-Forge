@@ -52,6 +52,18 @@ export interface SigningRequest {
   keyPassword: string;
 }
 
+export interface KeystoreGenerationRequest {
+  alias: string;
+  keystorePassword: string;
+  keyPassword: string;
+  appName?: string;
+}
+
+export interface GeneratedKeystore {
+  keystorePath: string;
+  alias: string;
+}
+
 export interface BuildRequest {
   project: ProjectImportResult;
   projectType: ProjectType;
@@ -59,6 +71,8 @@ export interface BuildRequest {
   repository: RepositoryRequest;
   settings: AppSettings;
   excludeSecrets: boolean;
+  applyMetadata?: boolean;
+  autoDeleteRepository?: boolean;
   signing?: SigningRequest;
 }
 
@@ -74,6 +88,10 @@ export interface BuildRecord {
   startedAt: string;
   finishedAt?: string;
   apkPath?: string;
+  repositoryDeleted?: boolean;
+  packageName?: string;
+  versionName?: string;
+  versionCode?: string;
   error?: string;
 }
 
@@ -120,6 +138,11 @@ export interface DownloadResult {
   apkPath: string;
   sizeBytes: number;
   fileName: string;
+  packageName?: string;
+  versionName?: string;
+  versionCode?: string;
+  repositoryDeleted?: boolean;
+  cleanupWarning?: string;
 }
 
 export interface Api {
@@ -140,6 +163,8 @@ export interface Api {
   getHistory(): Promise<BuildRecord[]>;
   autoFix(runId: number): Promise<BuildStartResult>;
   installAdb(apkPath: string): Promise<void>;
+  generateIcons(sourcePath: string, projectDir: string): Promise<string[]>;
+  generateKeystore(request: KeystoreGenerationRequest): Promise<GeneratedKeystore>;
   deleteBuildArtifacts(runId: number): Promise<void>;
   deleteBuildRepository(repository: string): Promise<void>;
   getSettings(): Promise<AppSettings>;

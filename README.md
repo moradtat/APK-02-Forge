@@ -15,6 +15,7 @@ APK Cloud Builder is a desktop app that turns an Android, Flutter, React Native,
 - APK artifact extraction, local download, history, artifact cleanup, repository cleanup, and optional ADB installation.
 - Separate workflow templates for native Android, Flutter, React Native, Expo, Capacitor, Cordova, and plain web projects.
 - English, French, and Arabic UI with RTL support and dark/light themes.
+- Optional project metadata updates, APK manifest metadata, icon densities, local keystore generation, and post-download repository cleanup.
 
 ## Project structure
 
@@ -116,11 +117,18 @@ Failed logs are scanned for common Java, Android SDK, Gradle, memory, AndroidX, 
 - **Large file skipped:** remove or externalize files larger than 100 MB.
 - **No APK artifact:** open the GitHub Actions run, inspect the failed step, and use the error helper or logs.
 - **ADB unavailable:** install Android Platform Tools separately and add `adb` to `PATH`; ADB is optional and is not bundled.
+- **Local keystore generation unavailable:** install a JDK so `keytool` is available on `PATH`.
 - **Packaging native-module error:** run `npm run dist` on the target OS with the electron-builder native rebuild toolchain available.
 
-## Planned enhancements
+## Project and artifact helpers
 
-The current implementation does not yet automatically generate icon densities, rewrite every project's Gradle/Manifest metadata from the settings form, parse APK package/version metadata, generate a new keystore locally, provide QR-based LAN transfer, or delete a repository automatically after download. These should be added with dedicated tests before being treated as complete.
+- Optionally apply the app name, package ID, version name, and version code to the imported project copy's Gradle, manifest, resource, Flutter, Expo, and Capacitor files. The original input is never modified.
+- Read the package name, version name, and version code from downloaded APK manifests and show them with the file size.
+- Generate `ic_launcher` and `ic_launcher_round` images for mdpi through xxxhdpi densities from one icon image.
+- Generate a local JKS keystore with `keytool` when a JDK is installed. Passwords are passed to `keytool` through environment variables rather than command-line arguments. Back up the keystore and passwords separately.
+- Optionally delete the build repository after a successful APK download. Cleanup failures are reported without discarding the downloaded APK.
+
+QR-based LAN file serving is intentionally not implemented because it would expose project or APK files to other devices on the network. Use the downloaded APK or an authenticated GitHub artifact instead.
 
 ## License
 

@@ -49,8 +49,11 @@ export default function App() {
   const [repo, setRepo] = useState('');
   const [buildType, setBuildType] = useState<BuildType>('debug');
   const [excludeSecrets, setExcludeSecrets] = useState(true);
+  const [applyMetadata, setApplyMetadata] = useState(false);
+  const [autoDeleteRepository, setAutoDeleteRepository] = useState(false);
   const [signingEnabled, setSigningEnabled] = useState(false);
   const [keystorePath, setKeystorePath] = useState('');
+  const [iconPath, setIconPath] = useState('');
   const [alias, setAlias] = useState('');
   const [keystorePassword, setKeystorePassword] = useState('');
   const [keyPassword, setKeyPassword] = useState('');
@@ -62,6 +65,7 @@ export default function App() {
   const [history, setHistory] = useState<BuildRecord[]>([]);
   const [download, setDownload] = useState<DownloadResult | null>(null);
   const [diagnostics, setDiagnostics] = useState<ErrorDiagnostic[]>([]);
+  const [buildWarnings, setBuildWarnings] = useState<string[]>([]);
 
   const t = (key: string): string =>
     translations[settings.language][key] ?? translations.en[key] ?? key;
@@ -139,6 +143,7 @@ export default function App() {
       setProgress(null);
       setDownload(null);
       setDiagnostics([]);
+      setBuildWarnings([]);
     } catch (reason) {
       setError(messageOf(reason));
     } finally {
@@ -205,6 +210,7 @@ export default function App() {
     setError('');
     setDownload(null);
     setDiagnostics([]);
+    setBuildWarnings([]);
     try {
       if (signingEnabled && buildType === 'release' && !keystorePath) {
         throw new Error('Choose a keystore file for release signing');
@@ -218,12 +224,15 @@ export default function App() {
           : { mode: 'existing', owner, repo },
         settings,
         excludeSecrets,
+        applyMetadata,
+        autoDeleteRepository,
         signing: signingEnabled && buildType === 'release'
           ? { keystorePath, alias, keystorePassword, keyPassword }
           : undefined
       };
       const result = await window.api.startBuild(request);
       setProgress({ record: result.record, jobs: [], logs: '', elapsedSeconds: 0 });
+      setBuildWarnings(result.warnings);
       setHistory(await window.api.getHistory());
     } catch (reason) {
       setError(messageOf(reason));
@@ -277,6 +286,40 @@ export default function App() {
     }
   }
 
+  async function handleGenerateIcons(): Promise<void> {
+    if (!project || !iconPath) return;
+    setBusy('icons');
+    setError('');
+    try {
+      const files = await window.api.generateIcons(iconPath, project.projectDir);
+      setInfo(`${t('iconsGenerated')}: ${files.length}`);
+    } catch (reason) {
+      setError(messageOf(reason));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function handleGenerateKeystore(): Promise<void> {
+    setBusy('keystore');
+    setError('');
+    try {
+      const result = await window.api.generateKeystore({
+        alias,
+        keystorePassword,
+        keyPassword,
+        appName: settings.appName
+      });
+      setKeystorePath(result.keystorePath);
+      setAlias(result.alias);
+      setInfo(t('keystoreBackupWarning'));
+    } catch (reason) {
+      setError(messageOf(reason));
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function handleDeleteArtifacts(record: BuildRecord): Promise<void> {
     if (!record.runId || !window.confirm(t('confirmDelete'))) return;
     setBusy('cleanup');
@@ -310,6 +353,7 @@ export default function App() {
       const result = await window.api.autoFix(runId);
       setProgress({ record: result.record, jobs: [], logs: '', elapsedSeconds: 0 });
       setDiagnostics([]);
+      setBuildWarnings(result.warnings);
       setHistory(await window.api.getHistory());
     } catch (reason) {
       setError(messageOf(reason));
@@ -439,6 +483,8 @@ export default function App() {
                 </label>
                 <label className="checkbox"><input type="checkbox" checked={excludeSecrets} onChange={(event) => setExcludeSecrets(event.target.checked)} />{t('excludeSecrets')}</label>
               </div>
+              <label className="checkbox"><input type="checkbox" checked={applyMetadata} onChange={(event) => setApplyMetadata(event.target.checked)} />{t('applyMetadata')}</label>
+              <label className="checkbox"><input type="checkbox" checked={autoDeleteRepository} onChange={(event) => setAutoDeleteRepository(event.target.checked)} />{t('autoDeleteRepository')}</label>
 
               <h3>{t('appSettings')}</h3>
               <div className="form-grid">
@@ -447,6 +493,11 @@ export default function App() {
                 <label>{t('versionName')}<input value={settings.versionName} onChange={(event) => updateSettings({ versionName: event.target.value })} /></label>
                 <label>{t('versionCode')}<input value={settings.versionCode} onChange={(event) => updateSettings({ versionCode: event.target.value })} /></label>
               </div>
+              <label>{t('iconImage')}<input type="file" accept="image/*" onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (file) void window.api.getPathForFile(file).then(setIconPath);
+              }} /></label>
+              <button className="secondary" disabled={!iconPath || busy !== null} onClick={() => void handleGenerateIcons()}>{t('generateIcons')}</button>
 
               <label className="checkbox"><input type="checkbox" checked={signingEnabled} onChange={(event) => setSigningEnabled(event.target.checked)} />{t('signing')}</label>
               {signingEnabled ? (
@@ -455,6 +506,7 @@ export default function App() {
                     const file = event.target.files?.[0];
                     if (file) void window.api.getPathForFile(file).then(setKeystorePath);
                   }} /></label>
+                  <button className="secondary" disabled={busy !== null} onClick={() => void handleGenerateKeystore()}>{t('generateKeystore')}</button>
                   <label>{t('alias')}<input value={alias} onChange={(event) => setAlias(event.target.value)} /></label>
                   <label>{t('keystorePassword')}<input type="password" value={keystorePassword} onChange={(event) => setKeystorePassword(event.target.value)} /></label>
                   <label>{t('keyPassword')}<input type="password" value={keyPassword} onChange={(event) => setKeyPassword(event.target.value)} /></label>
@@ -474,6 +526,11 @@ export default function App() {
                 <span className={`status ${progress.record.status}`}>{progress.record.status} · {progress.elapsedSeconds}s</span>
               </div>
               <p>{progress.record.repository} · {progress.record.runUrl ? <button className="link" onClick={() => void window.api.openExternal(progress.record.runUrl ?? '')}>GitHub Actions</button> : null}</p>
+              {buildWarnings.length > 0 ? (
+                <ul className="warning-list">
+                  {buildWarnings.map((warning) => <li key={warning}>{warning}</li>)}
+                </ul>
+              ) : null}
               <div className="button-row">
                 {active ? <button className="danger" onClick={() => void handleCancel()}>{t('cancel')}</button> : null}
                 {progress.record.status === 'completed' ? <button className="primary" onClick={() => void handleDownload()}>{t('downloadApk')}</button> : null}
@@ -495,6 +552,15 @@ export default function App() {
               {download ? (
                 <div className="download-result">
                   <strong>{t('downloadReady')}: {download.fileName} ({formatBytes(download.sizeBytes)})</strong>
+                  {download.packageName || download.versionName || download.versionCode ? (
+                    <p>
+                      {download.packageName ? <span><strong>{t('packageId')}:</strong> {download.packageName}<br /></span> : null}
+                      {download.versionName ? <span><strong>{t('versionName')}:</strong> {download.versionName}<br /></span> : null}
+                      {download.versionCode ? <span><strong>{t('versionCode')}:</strong> {download.versionCode}</span> : null}
+                    </p>
+                  ) : null}
+                  {download.repositoryDeleted ? <p className="success">{t('repositoryDeleted')}</p> : null}
+                  {download.cleanupWarning ? <p className="warning-list">{t('repositoryCleanupFailed')}: {download.cleanupWarning}</p> : null}
                   <div className="button-row">
                     <button className="secondary" onClick={() => void window.api.showItemInFolder(download.apkPath)}>{t('openFolder')}</button>
                     <button className="secondary" onClick={() => void navigator.clipboard.writeText(download.apkPath)}>{t('copyPath')}</button>
@@ -516,6 +582,7 @@ export default function App() {
                   <div>
                     <strong>{record.projectName}</strong>
                     <span>{record.projectType} · {new Date(record.startedAt).toLocaleString()}</span>
+                    {record.packageName ? <span>{record.packageName}{record.versionName ? ` · ${record.versionName}` : ''}{record.versionCode ? ` (${record.versionCode})` : ''}</span> : null}
                     <span className={`status ${record.status}`}>{record.status}</span>
                   </div>
                   {record.runUrl ? <button className="link" onClick={() => void window.api.openExternal(record.runUrl ?? '')}>Actions</button> : null}
@@ -524,7 +591,7 @@ export default function App() {
                   }}>APK</button> : null}
                   <div className="button-row">
                     {record.runId ? <button className="link" disabled={busy !== null} onClick={() => void handleDeleteArtifacts(record)}>{t('deleteArtifacts')}</button> : null}
-                    <button className="link" disabled={busy !== null} onClick={() => void handleDeleteRepository(record)}>{t('deleteRepository')}</button>
+                    {!record.repositoryDeleted ? <button className="link" disabled={busy !== null} onClick={() => void handleDeleteRepository(record)}>{t('deleteRepository')}</button> : null}
                   </div>
                 </li>
               ))}

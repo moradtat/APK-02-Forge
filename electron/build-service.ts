@@ -3,6 +3,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { parseBuildErrors } from '../shared/error-parser';
+import { readApkMetadata } from './apk-service';
 import type {
   BuildProgress,
   BuildRecord,
@@ -26,7 +27,7 @@ import {
   triggerWorkflow,
   uploadRepositorySecret
 } from './github';
-import { generateWorkflow, readProjectFiles, suggestedRepositoryName, safeExtractZip } from './project-service';
+import { applyProjectMetadata, generateWorkflow, readProjectFiles, suggestedRepositoryName, safeExtractZip } from './project-service';
 
 interface ActiveBuild {
   owner: string;
@@ -126,6 +127,9 @@ export async function startBuild(request: BuildRequest): Promise<BuildStartResul
     repo = repository.name;
   }
 
+  const metadataChanges = request.applyMetadata
+    ? await applyProjectMetadata(request.project.projectDir, request.settings)
+    : [];
   const batch = await readProjectFiles(request.project.projectDir, request.excludeSecrets);
   const workflow = await generateWorkflow(request.projectType, request.settings);
   const files = batch.files.filter((file) => file.path !== '.github/workflows/build-apk.yml');
@@ -162,7 +166,11 @@ export async function startBuild(request: BuildRequest): Promise<BuildStartResul
   };
   activeBuilds.set(run.id, { owner, repo, request, logs: '' });
   await updateRecord(record);
-  return { record, warnings: batch.warnings };
+  const warnings = [...batch.warnings];
+  if (metadataChanges.length > 0) {
+    warnings.push(`Updated project metadata: ${metadataChanges.join(', ')}`);
+  }
+  return { record, warnings };
 }
 
 export async function pollBuild(runId: number): Promise<BuildProgress | null> {
@@ -242,9 +250,35 @@ export async function downloadApk(runId: number, outputFolder: string): Promise<
   const target = path.join(outputFolder, fileName);
   await fs.copyFile(apk, target);
   const stat = await fs.stat(target);
+  let metadata: ReturnType<typeof readApkMetadata> = {};
+  try {
+    metadata = readApkMetadata(target);
+  } catch {
+    metadata = {};
+  }
   const record = history.find((item) => item.runId === runId);
-  if (record) await updateRecord({ ...record, apkPath: target });
-  return { apkPath: target, sizeBytes: stat.size, fileName };
+  let repositoryDeleted = false;
+  let cleanupWarning: string | undefined;
+  if (activeBuilds.get(runId)?.request.autoDeleteRepository) {
+    try {
+      await deleteRepository(owner, repo);
+      activeBuilds.delete(runId);
+      repositoryDeleted = true;
+    } catch (error) {
+      cleanupWarning = error instanceof Error ? error.message : String(error);
+    }
+  }
+  if (record) {
+    await updateRecord({
+      ...record,
+      apkPath: target,
+      repositoryDeleted,
+      packageName: metadata.packageName,
+      versionName: metadata.versionName,
+      versionCode: metadata.versionCode
+    });
+  }
+  return { apkPath: target, sizeBytes: stat.size, fileName, ...metadata, repositoryDeleted, cleanupWarning };
 }
 
 export async function getHistory(): Promise<BuildRecord[]> {

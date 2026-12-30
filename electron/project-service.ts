@@ -6,6 +6,15 @@ import path from 'node:path';
 import AdmZip from 'adm-zip';
 import { detectProject } from '../shared/project-detection';
 import {
+  updateCapacitorMetadata,
+  updateExpoMetadata,
+  updateGradleMetadata,
+  updateManifestMetadata,
+  updatePubspecMetadata,
+  updateStringsMetadata,
+  type ProjectMetadataValues
+} from '../shared/project-metadata';
+import {
   baseName,
   isSafeRelativePath,
   looksLikeSecretPath,
@@ -173,6 +182,39 @@ export async function readProjectFiles(
     files.push({ path: relative, data: await fs.readFile(fullPath) });
   }
   return { files, warnings };
+}
+
+export async function applyProjectMetadata(
+  projectDir: string,
+  values: ProjectMetadataValues
+): Promise<string[]> {
+  const changed: string[] = [];
+  for (const relative of await listFiles(projectDir)) {
+    const fileName = baseName(relative);
+    let update: ((content: string) => string) | undefined;
+    if (/\.gradle(\.kts)?$/.test(fileName)) {
+      update = (content) => updateGradleMetadata(content, values);
+    } else if (fileName === 'AndroidManifest.xml') {
+      update = (content) => updateManifestMetadata(content, values);
+    } else if (fileName === 'strings.xml') {
+      update = (content) => updateStringsMetadata(content, values.appName);
+    } else if (fileName === 'pubspec.yaml') {
+      update = (content) => updatePubspecMetadata(content, values);
+    } else if (fileName === 'app.json') {
+      update = (content) => updateExpoMetadata(content, values);
+    } else if (/^capacitor\.config\.(ts|js|json)$/.test(fileName)) {
+      update = (content) => updateCapacitorMetadata(content, values);
+    }
+    if (!update) continue;
+    const fullPath = path.join(projectDir, relative);
+    const original = await fs.readFile(fullPath, 'utf8');
+    const updated = update(original);
+    if (updated !== original) {
+      await fs.writeFile(fullPath, updated, 'utf8');
+      changed.push(relative);
+    }
+  }
+  return changed;
 }
 
 function workflowsDirectory(): string {

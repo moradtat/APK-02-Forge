@@ -21,6 +21,9 @@ import {
   startBuild
 } from './build-service';
 import { getSettings, initializeSettings, saveSettings } from './settings';
+import { generateIconDensities } from './icon-service';
+import { generateKeystore, validateKeystoreOptions } from './keystore-service';
+import type { KeystoreGenerationRequest } from '../shared/types';
 
 function createWindow(): void {
   const window = new BrowserWindow({
@@ -102,6 +105,20 @@ app.whenReady().then(() => {
   });
   ipcMain.handle('build:deleteArtifacts', async (_event, runId: number) => deleteBuildArtifacts(runId));
   ipcMain.handle('build:deleteRepository', async (_event, repository: string) => deleteBuildRepository(repository));
+  ipcMain.handle('icons:generate', async (_event, sourcePath: string, projectDir: string) =>
+    generateIconDensities(sourcePath, projectDir)
+  );
+  ipcMain.handle('keystore:generate', async (_event, request: KeystoreGenerationRequest) => {
+    validateKeystoreOptions(request);
+    const safeAlias = request.alias.replace(/[^a-zA-Z0-9_-]/g, '_') || 'release';
+    const result = await dialog.showSaveDialog({
+      title: 'Generate a release keystore',
+      defaultPath: path.join(app.getPath('home'), `${safeAlias}.jks`),
+      filters: [{ name: 'Java keystore', extensions: ['jks', 'keystore'] }]
+    });
+    if (!result.filePath) throw new Error('Keystore generation canceled');
+    return generateKeystore({ ...request, outputPath: result.filePath });
+  });
   ipcMain.handle('settings:get', async () => getSettings());
   ipcMain.handle('settings:save', async (_event, settings) => saveSettings(settings));
   ipcMain.handle('shell:external', async (_event, url: string) => {
