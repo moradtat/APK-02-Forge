@@ -1,0 +1,27 @@
+appId: com.apkcloudbuilder.app
+productName: APK Cloud Builder
+directories:
+  output: release
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - package.json
+extraResources:
+  - from: workflows
+    to: workflows
+  - from: docs
+    to: docs
+win:
+  target:
+    - nsis
+  artifactName: APK-Cloud-Builder-Setup-${version}.${ext}
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+linux:
+  target:
+    - AppImage
+mac:
+  target:
+    - dmg
