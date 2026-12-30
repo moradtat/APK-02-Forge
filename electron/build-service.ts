@@ -189,7 +189,7 @@ export async function pollBuild(runId: number): Promise<BuildProgress | null> {
   );
   const logs = logParts.join('\n').slice(-20000);
   if (active) active.logs = logs;
-  const status = statusFromRun(run.status, run.conclusion);
+  const status = statusFromRun(run.status ?? 'queued', run.conclusion ?? null);
   const record: BuildRecord = {
     ...existing,
     status,
