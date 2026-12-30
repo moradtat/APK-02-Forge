@@ -1,0 +1,8 @@
+{
+  "name": "react-native-fixture",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "react-native": "0.76.0"
+  }
+}

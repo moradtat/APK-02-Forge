@@ -1,0 +1,9 @@
+{
+  "expo": {
+    "name": "Expo Fixture",
+    "slug": "expo-fixture",
+    "android": {
+      "package": "com.example.expofixture"
+    }
+  }
+}
